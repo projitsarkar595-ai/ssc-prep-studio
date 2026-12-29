@@ -15,7 +15,8 @@ import { rateLimit } from "express-rate-limit";
 import ipaddr from "ipaddr.js";
 import multer from "multer";
 import { PDFParse } from "pdf-parse";
-import { neon } from "@neondatabase/serverless";
+import { cert, getApps, initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(ROOT, ".private-data");
@@ -26,7 +27,6 @@ const MAX_SOURCE_CHARS = 40000;
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 const MAX_QUESTIONS_PER_BATCH = 20;
 const app = express();
-const sql = process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null;
 const catalogContext = vm.createContext({ window: {} });
 
 class HttpError extends Error {
@@ -54,7 +54,6 @@ function readRequestCatalog() {
 const catalog = readRequestCatalog();
 let questionStore = [];
 let writeQueue = Promise.resolve();
-let databaseReady;
 
 function normalizeQuestion(question) {
   if (!question || typeof question !== "object" || Array.isArray(question)) {
@@ -119,8 +118,35 @@ function validateStoredQuestions(value) {
   });
 }
 
+function getQuestionStoreFirestore() {
+  const projectId = process.env.FIREBASE_PROJECT_ID;
+  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
+  const privateKey = process.env.FIREBASE_PRIVATE_KEY;
+  const credentials = [projectId, clientEmail, privateKey];
+  if (credentials.every((value) => !value)) {
+    if (process.env.VERCEL) {
+      throw new HttpError(503, "Configure Firebase Admin credentials in the Vercel project settings to enable saved questions.");
+    }
+    return null;
+  }
+  if (credentials.some((value) => !value)) {
+    throw new HttpError(503, "Set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY to enable Firebase storage.");
+  }
+
+  const appName = "ssc-prep-studio";
+  const adminApp = getApps().find((item) => item.name === appName)
+    || initializeApp({
+      credential: cert({
+        projectId,
+        clientEmail,
+        privateKey: privateKey.replace(/\\n/g, "\n")
+      })
+    }, appName);
+  return getFirestore(adminApp);
+}
+
 async function loadQuestionStore() {
-  if (sql || process.env.VERCEL) return;
+  if (process.env.VERCEL || getQuestionStoreFirestore()) return;
   await mkdir(DATA_DIR, { recursive: true });
   try {
     questionStore = validateStoredQuestions(JSON.parse(await readFile(QUESTIONS_FILE, "utf8")));
@@ -133,45 +159,11 @@ async function loadQuestionStore() {
   }
 }
 
-async function ensureQuestionStoreBackend() {
-  if (!sql) {
-    if (process.env.VERCEL) {
-      throw new HttpError(503, "Set DATABASE_URL in the Vercel project settings to enable saved questions.");
-    }
-    return false;
-  }
-  if (!databaseReady) {
-    databaseReady = sql`
-      CREATE TABLE IF NOT EXISTS ssc_added_questions (
-        sequence bigserial NOT NULL UNIQUE,
-        id text PRIMARY KEY,
-        subject_id text NOT NULL,
-        unit_id text,
-        question jsonb NOT NULL,
-        created_at timestamptz NOT NULL
-      )
-    `.catch((error) => {
-      databaseReady = undefined;
-      throw error;
-    });
-  }
-  await databaseReady;
-  return true;
-}
-
 async function getSavedQuestions() {
-  if (!(await ensureQuestionStoreBackend())) return questionStore;
-  const rows = await sql`
-    SELECT id, subject_id AS "subjectId", unit_id AS "unitId", question, created_at AS "createdAt"
-    FROM ssc_added_questions
-    ORDER BY sequence
-  `;
-  return rows.map((record) => ({
-    ...validateSection(record.subjectId, record.unitId),
-    ...normalizeQuestion(record.question),
-    id: record.id,
-    createdAt: new Date(record.createdAt).toISOString()
-  }));
+  const firestore = getQuestionStoreFirestore();
+  if (!firestore) return questionStore;
+  const snapshot = await firestore.collection("ssc_added_questions").orderBy("createdAt").get();
+  return snapshot.docs.map((document) => validateStoredQuestions([{ ...document.data(), id: document.id }])[0]);
 }
 
 function updateQuestionStore(update) {
@@ -188,30 +180,21 @@ function updateQuestionStore(update) {
 }
 
 async function saveQuestions(questions) {
-  if (!(await ensureQuestionStoreBackend())) {
+  const firestore = getQuestionStoreFirestore();
+  if (!firestore) {
     await updateQuestionStore((current) => [...current, ...questions]);
     return;
   }
-  await sql.transaction(questions.map((record) => sql`
-    INSERT INTO ssc_added_questions (id, subject_id, unit_id, question, created_at)
-    VALUES (
-      ${record.id},
-      ${record.subjectId},
-      ${record.unitId},
-      ${JSON.stringify({
-        question: record.question,
-        options: record.options,
-        answerIndex: record.answerIndex,
-        explanation: record.explanation,
-        tag: record.tag
-      })}::jsonb,
-      ${record.createdAt}
-    )
-  `));
+  const batch = firestore.batch();
+  for (const record of questions) {
+    batch.set(firestore.collection("ssc_added_questions").doc(record.id), record);
+  }
+  await batch.commit();
 }
 
 async function deleteSavedQuestion(id) {
-  if (!(await ensureQuestionStoreBackend())) {
+  const firestore = getQuestionStoreFirestore();
+  if (!firestore) {
     let deleted = false;
     await updateQuestionStore((current) => {
       const next = current.filter((question) => question.id !== id);
@@ -220,8 +203,11 @@ async function deleteSavedQuestion(id) {
     });
     return deleted;
   }
-  const deleted = await sql`DELETE FROM ssc_added_questions WHERE id = ${id} RETURNING id`;
-  return deleted.length > 0;
+  const document = firestore.collection("ssc_added_questions").doc(id);
+  const savedQuestion = await document.get();
+  if (!savedQuestion.exists) return false;
+  await document.delete();
+  return true;
 }
 
 function getCookie(req, name) {
