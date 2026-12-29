@@ -14,7 +14,6 @@ import express from "express";
 import { rateLimit } from "express-rate-limit";
 import ipaddr from "ipaddr.js";
 import multer from "multer";
-import { PDFParse } from "pdf-parse";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
@@ -389,6 +388,7 @@ async function extractPdfText(file) {
   if (!file || !file.buffer.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
     throw new HttpError(400, "Upload a valid PDF file.");
   }
+  const { PDFParse } = await import("pdf-parse");
   const parser = new PDFParse({ data: new Uint8Array(file.buffer) });
   try {
     const result = await parser.getText();
