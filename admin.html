@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Admin — SSC Prep Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="questions.js"></script>
+  <script defer src="admin.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2 3 7l9 5 9-5-9-5Z"></path>
+            <path d="m3 12 9 5 9-5"></path>
+            <path d="m3 17 9 5 9-5"></path>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <p class="brand-title">SSC Prep Studio</p>
+          <p class="brand-subtitle">Question Admin</p>
+        </div>
+      </div>
+      <a class="secondary-btn admin-home-link" href="/">Back to practice</a>
+    </div>
+  </header>
+
+  <main class="app-main admin-main">
+    <section id="login-panel" class="admin-card" aria-labelledby="admin-heading">
+      <h1 id="admin-heading">Admin sign in</h1>
+      <p class="admin-muted">Only authorized admins can generate, add, or remove questions. The server requires a password of at least 16 characters.</p>
+      <form id="login-form" class="admin-form">
+        <label for="admin-password">Admin password</label>
+        <input id="admin-password" name="password" type="password" autocomplete="current-password" required>
+        <button class="primary-btn" type="submit">Sign in</button>
+      </form>
+      <p id="login-message" class="admin-message" role="alert" hidden></p>
+    </section>
+
+    <section id="admin-panel" hidden aria-labelledby="panel-heading">
+      <div class="admin-panel-heading">
+        <div>
+          <h1 id="panel-heading">Question Admin</h1>
+          <p class="admin-muted">Choose a subject section, generate questions from source material, review them, then save.</p>
+        </div>
+        <button id="logout-button" class="secondary-btn" type="button">Sign out</button>
+      </div>
+
+      <p id="admin-message" class="admin-message" role="status" aria-live="polite" hidden></p>
+
+      <section class="admin-card" aria-labelledby="generate-heading">
+        <h2 id="generate-heading">Generate questions</h2>
+        <div class="admin-form">
+          <label for="subject-select">Subject</label>
+          <select id="subject-select"></select>
+
+          <label for="unit-select">Section / unit</label>
+          <select id="unit-select"></select>
+
+          <label for="source-type">Source type</label>
+          <select id="source-type">
+            <option value="pdf">PDF upload</option>
+            <option value="url">Web page URL</option>
+            <option value="text">Paste text</option>
+          </select>
+
+          <div id="pdf-source" class="source-field">
+            <label for="source-pdf">PDF file (up to 10 MB)</label>
+            <input id="source-pdf" type="file" accept="application/pdf,.pdf">
+          </div>
+          <div id="url-source" class="source-field" hidden>
+            <label for="source-url">Public web page URL</label>
+            <input id="source-url" type="url" placeholder="https://example.com/article">
+          </div>
+          <div id="text-source" class="source-field" hidden>
+            <label for="source-text">Source text (up to 40,000 characters)</label>
+            <textarea id="source-text" rows="8" maxlength="40000" placeholder="Paste the study material here"></textarea>
+          </div>
+
+          <label for="question-count">Questions to generate (1–20)</label>
+          <input id="question-count" type="number" min="1" max="20" value="10">
+
+          <button id="generate-button" class="primary-btn" type="button">Generate with Groq AI</button>
+        </div>
+        <p class="admin-note">The selected source text will be sent to Groq to create questions. Review the generated questions before saving. Scanned/image-only PDFs are not supported yet.</p>
+        <div id="generated-wrap" class="admin-generated" hidden>
+          <label for="generated-questions">Review or edit generated questions (JSON)</label>
+          <textarea id="generated-questions" rows="14" spellcheck="false"></textarea>
+          <button id="save-questions-button" class="primary-btn" type="button">Save questions to this section</button>
+        </div>
+      </section>
+
+      <section class="admin-card" aria-labelledby="saved-heading">
+        <h2 id="saved-heading">Added questions</h2>
+        <div class="admin-form admin-filter-form">
+          <label for="saved-subject-select">Filter subject</label>
+          <select id="saved-subject-select"></select>
+          <label for="saved-unit-select">Filter section / unit</label>
+          <select id="saved-unit-select"></select>
+        </div>
+        <p id="saved-empty" class="admin-muted" hidden>No admin-added questions in this section yet.</p>
+        <div id="saved-questions" class="admin-question-list"></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

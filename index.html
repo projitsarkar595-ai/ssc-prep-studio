@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const savedScheme = localStorage.getItem("ssc-color-scheme");
+      if (savedScheme === "light" || savedScheme === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = savedScheme;
+      }
+    } catch (_) {}
+  </script>
+  <title>SSC Prep Studio — Timed Subject Practice</title>
+  <meta name="description" content="Mobile-first SSC exam preparation platform with 10 subjects, customizable countdown timer, 4-option MCQs, and detailed explanations.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="questions.js"></script>
+  <script defer src="geography_extra.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <!-- Inline SVG Sprite for crisp resolution-independent subject & UI icons -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true">
+    <defs>
+      <symbol id="icon-geography" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9.5"></circle>
+        <path d="M2.5 12h19M12 2.5a14.5 14.5 0 0 1 0 19M12 2.5a14.5 14.5 0 0 0 0 19"></path>
+      </symbol>
+      <symbol id="icon-ancient" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 20h18M5 20v-8M9 20v-8M15 20v-8M19 20v-8M3 10l9-6 9 6H3Z"></path>
+      </symbol>
+      <symbol id="icon-medieval" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l7 3v5c0 4.9-3 8.8-7 10-4-1.2-7-5.1-7-10V6l7-3Z"></path>
+        <path d="M12 8v8M9 11h6"></path>
+      </symbol>
+      <symbol id="icon-modern" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 21V4m0 1h11l-2 4 2 4H5"></path>
+      </symbol>
+      <symbol id="icon-polity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v17M7 20h10M4 7h16M6 7l-2.5 5.5a3 3 0 0 0 5 0L6 7Zm12 0-2.5 5.5a3 3 0 0 0 5 0L18 7Z"></path>
+      </symbol>
+      <symbol id="icon-economy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 3v18h18"></path>
+        <path d="m7 14 4-4 3 3 6-7M17 6h3v3"></path>
+      </symbol>
+      <symbol id="icon-physics" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="1.5" fill="currentColor"></circle>
+        <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(45 12 12)"></ellipse>
+        <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-45 12 12)"></ellipse>
+      </symbol>
+      <symbol id="icon-chemistry" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 3h6M10 3v5.5l-5.2 8.7A2 2 0 0 0 6.5 20h11a2 2 0 0 0 1.7-2.8L14 8.5V3"></path>
+        <path d="M7.5 14.5h9"></path>
+      </symbol>
+      <symbol id="icon-biology" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M7 3c0 5 10 4 10 9s-10 4-10 9M17 3c0 5-10 4-10 9s10 4 10 9M8 6h8M9 12h6M8 18h8"></path>
+      </symbol>
+      <symbol id="icon-statistics" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 20h16M7 20v-6M12 20V8M17 20v-10"></path>
+      </symbol>
+      <symbol id="icon-static" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2Z"></path>
+      </symbol>
+      <symbol id="icon-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m9 18 6-6-6-6"></path>
+      </symbol>
+      <symbol id="icon-chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m15 18-6-6 6-6"></path>
+      </symbol>
+    </defs>
+  </svg>
+
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2 3 7l9 5 9-5-9-5Z"></path>
+            <path d="m3 12 9 5 9-5"></path>
+            <path d="m3 17 9 5 9-5"></path>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <p class="brand-title">SSC Prep Studio</p>
+          <p class="brand-subtitle">Timed Practice &amp; Explanations</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <a class="secondary-btn admin-home-link" href="/admin.html">Admin</a>
+        <button type="button" id="theme-toggle" class="icon-btn">
+          <svg class="icon-sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <span class="visually-hidden icon-sun">Switch to light theme</span>
+          <svg class="icon-moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+          <span class="visually-hidden icon-moon">Switch to dark theme</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="app-main" tabindex="-1">
+    <!-- HOME VIEW -->
+    <section id="home-view" class="view active" aria-labelledby="home-heading">
+      <div class="hero-card">
+        <div class="hero-top-row">
+          <span class="eyebrow-pill">SSC CGL • CHSL • MTS • CPO</span>
+          <span class="total-badge" id="total-questions-badge">0 Questions</span>
+        </div>
+
+        <h1 id="home-heading">Sharpen speed &amp; accuracy</h1>
+        <p class="hero-desc">Choose your question timer, pick any of the 10 subjects below, and review detailed explanations right after every attempt.</p>
+        <p id="question-sync-error" class="admin-message is-error" role="alert" hidden></p>
+
+        <fieldset class="timer-fieldset">
+          <legend class="timer-legend">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="13" r="8"></circle>
+              <path d="M12 9v4l2 2M9 2h6"></path>
+            </svg>
+            <span>Question Timer</span>
+          </legend>
+          <div class="timer-segmented" role="radiogroup" aria-label="Timer duration per question">
+            <label class="timer-option">
+              <input type="radio" name="timerDuration" value="10">
+              <span class="timer-opt-main">10s</span>
+              <span class="timer-opt-sub">Sprint</span>
+            </label>
+            <label class="timer-option">
+              <input type="radio" name="timerDuration" value="30" checked>
+              <span class="timer-opt-main">30s</span>
+              <span class="timer-opt-sub">Default</span>
+            </label>
+            <label class="timer-option">
+              <input type="radio" name="timerDuration" value="50">
+              <span class="timer-opt-main">50s</span>
+              <span class="timer-opt-sub">Steady</span>
+            </label>
+            <label class="timer-option">
+              <input type="radio" name="timerDuration" value="60">
+              <span class="timer-opt-main">1 min</span>
+              <span class="timer-opt-sub">Deep</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="hero-footer-controls">
+          <label class="shuffle-switch-label" for="shuffle-toggle">
+            <input type="checkbox" id="shuffle-toggle" switch>
+            <span>Shuffle order</span>
+          </label>
+
+          <button type="button" id="start-mixed-btn" class="mixed-cta-btn">
+            <span>Quick Mixed Mock (100 Qs)</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron-right"></use></svg>
+          </button>
+        </div>
+      </div>
+
+      <section aria-labelledby="subjects-heading" class="subjects-section">
+        <div class="section-header">
+          <div>
+            <h2 id="subjects-heading">Practice by Subject</h2>
+            <p class="section-sub">10 core SSC syllabus modules</p>
+          </div>
+          <span class="session-summary-pill" id="mastered-summary" hidden></span>
+        </div>
+
+        <div id="subjects-grid" class="subjects-grid">
+          <!-- Populated dynamically by app.js -->
+        </div>
+      </section>
+    </section>
+
+    <!-- UNITS VIEW (For subjects with chapters/units like Geography) -->
+    <section id="units-view" class="view" hidden aria-labelledby="units-subject-title">
+      <div class="units-topbar">
+        <button type="button" id="units-back-btn" class="ghost-btn">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron-left"></use></svg>
+          <span>Subjects</span>
+        </button>
+        <span class="total-badge" id="units-count-badge">20 Units</span>
+      </div>
+
+      <div class="units-hero-card">
+        <div class="units-hero-info">
+          <h1 id="units-subject-title" tabindex="-1">Geography</h1>
+          <p id="units-subject-sub" class="units-subject-sub">Select a unit to practice or start all units together.</p>
+        </div>
+        <button type="button" id="practice-all-units-btn" class="mixed-cta-btn">
+          <span id="practice-all-units-label">Practice All Units</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron-right"></use></svg>
+        </button>
+      </div>
+
+      <div id="units-grid" class="units-grid">
+        <!-- Populated dynamically by app.js -->
+      </div>
+    </section>
+
+    <!-- QUIZ VIEW -->
+    <section id="quiz-view" class="view" hidden aria-labelledby="quiz-subject-title">
+      <div class="quiz-header-shell">
+        <div class="quiz-topbar">
+          <button type="button" id="quit-quiz-btn" class="ghost-btn">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron-left"></use></svg>
+            <span>Exit</span>
+          </button>
+
+          <div class="quiz-meta">
+            <h1 id="quiz-subject-title" class="quiz-subject-title" tabindex="-1">Subject</h1>
+            <p id="quiz-progress-text" class="quiz-progress-text">Question 1 of 5</p>
+          </div>
+
+          <div id="timer-ring-wrap" class="timer-ring-wrap" aria-label="Time remaining">
+            <svg class="timer-ring-svg" viewBox="0 0 44 44" aria-hidden="true">
+              <circle class="timer-ring-track" cx="22" cy="22" r="18"></circle>
+              <circle id="timer-ring-arc" class="timer-ring-arc" cx="22" cy="22" r="18"></circle>
+            </svg>
+            <span id="timer-display" class="timer-display">30s</span>
+          </div>
+        </div>
+
+        <div id="step-dots" class="step-dots" aria-hidden="true">
+          <!-- Progress segments populated dynamically -->
+        </div>
+      </div>
+
+      <article class="question-card" aria-live="off">
+        <div class="question-header-row">
+          <span id="question-number-badge" class="q-badge">Q1</span>
+          <span id="question-tag" class="q-tag" hidden>SSC PYQ</span>
+          <span id="score-pill" class="score-pill">Score 0</span>
+        </div>
+
+        <h2 id="question-text" class="question-text">Loading question...</h2>
+
+        <div id="options-list" class="options-list" role="group" aria-label="Answer options">
+          <!-- 4 Option buttons populated dynamically -->
+        </div>
+
+        <div id="explanation-panel" class="explanation-panel" hidden>
+          <div id="status-banner" class="status-banner">
+            <span id="status-icon" class="status-icon" aria-hidden="true"></span>
+            <span id="status-text" class="status-text"></span>
+          </div>
+          <div class="explanation-body">
+            <h3>Answer Explanation</h3>
+            <p id="explanation-text"></p>
+          </div>
+        </div>
+      </article>
+
+      <div class="quiz-bottom-bar">
+        <div class="quiz-bottom-inner">
+          <button type="button" id="next-question-btn" class="primary-btn" hidden>
+            <span id="next-btn-label">Next Question</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-chevron-right"></use></svg>
+          </button>
+          <p id="select-hint-text" class="select-hint-text">Select one of the four options above before the timer ends</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- RESULT VIEW -->
+    <section id="result-view" class="view" hidden aria-labelledby="result-heading">
+      <div class="result-card">
+        <div class="result-donut-wrap">
+          <svg class="result-donut-svg" viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="result-donut-track" cx="60" cy="60" r="50"></circle>
+            <circle id="result-donut-arc" class="result-donut-arc" cx="60" cy="60" r="50"></circle>
+          </svg>
+          <div class="result-donut-center">
+            <span id="res-accuracy" class="donut-pct">0%</span>
+            <span class="donut-sub">Accuracy</span>
+          </div>
+        </div>
+
+        <p id="result-subject-label" class="result-subject-label">Geography</p>
+        <h1 id="result-heading" tabindex="-1">Session Complete</h1>
+        <p id="result-verdict" class="result-verdict">Great focus! Review the explanations below to lock in key concepts.</p>
+
+        <div class="result-stats-grid">
+          <div class="stat-box stat-correct">
+            <span class="stat-value" id="res-score">0 / 0</span>
+            <span class="stat-label">Correct</span>
+          </div>
+          <div class="stat-box stat-wrong">
+            <span class="stat-value" id="res-wrong-only">0</span>
+            <span class="stat-label">Incorrect</span>
+          </div>
+          <div class="stat-box stat-timeout">
+            <span class="stat-value" id="res-timeout">0</span>
+            <span class="stat-label">Timed Out</span>
+          </div>
+        </div>
+
+        <div class="result-actions">
+          <button type="button" id="retry-quiz-btn" class="primary-btn">Practice Again</button>
+          <button type="button" id="back-units-btn" class="secondary-btn" hidden>All Units</button>
+          <button type="button" id="back-home-btn" class="secondary-btn">All Subjects</button>
+        </div>
+      </div>
+
+      <section aria-labelledby="review-heading" class="review-section">
+        <div class="review-header-row">
+          <h2 id="review-heading">Detailed Review</h2>
+          <div class="filter-pills" role="group" aria-label="Filter review items">
+            <button type="button" class="filter-pill is-active" data-filter="all">All</button>
+            <button type="button" class="filter-pill" data-filter="mistakes">Mistakes Only</button>
+          </div>
+        </div>
+
+        <div id="review-list" class="review-list">
+          <!-- Populated dynamically -->
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <div id="sr-live-region" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>
