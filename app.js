@@ -920,7 +920,7 @@
       if (!Array.isArray(questions)) throw new Error("The saved question response was invalid.");
       state.adminQuestions = questions;
     } catch (error) {
-      questionSyncError.textContent = "Saved admin questions could not be loaded. Start the app with `npm start` and check the server before practicing those additions.";
+      questionSyncError.textContent = "Saved admin questions could not be loaded. Check the server and storage configuration before practicing those additions.";
       questionSyncError.hidden = false;
       console.error("Could not load saved questions:", error);
     }
