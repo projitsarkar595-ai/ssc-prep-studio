@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "server.mjs": {
+      "includeFiles": "{admin.html,admin.js,app.js,geography_extra.js,index.html,questions.js,styles.css}"
+    }
+  }
+}

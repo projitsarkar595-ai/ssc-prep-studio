@@ -1,6 +1,6 @@
 import "dotenv/config";
 
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 import { readFile, mkdir, rename, writeFile } from "node:fs/promises";
@@ -15,6 +15,7 @@ import { rateLimit } from "express-rate-limit";
 import ipaddr from "ipaddr.js";
 import multer from "multer";
 import { PDFParse } from "pdf-parse";
+import { neon } from "@neondatabase/serverless";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(ROOT, ".private-data");
@@ -25,7 +26,7 @@ const MAX_SOURCE_CHARS = 40000;
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 const MAX_QUESTIONS_PER_BATCH = 20;
 const app = express();
-const sessions = new Map();
+const sql = process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null;
 const catalogContext = vm.createContext({ window: {} });
 
 class HttpError extends Error {
@@ -53,6 +54,7 @@ function readRequestCatalog() {
 const catalog = readRequestCatalog();
 let questionStore = [];
 let writeQueue = Promise.resolve();
+let databaseReady;
 
 function normalizeQuestion(question) {
   if (!question || typeof question !== "object" || Array.isArray(question)) {
@@ -118,6 +120,7 @@ function validateStoredQuestions(value) {
 }
 
 async function loadQuestionStore() {
+  if (sql || process.env.VERCEL) return;
   await mkdir(DATA_DIR, { recursive: true });
   try {
     questionStore = validateStoredQuestions(JSON.parse(await readFile(QUESTIONS_FILE, "utf8")));
@@ -128,6 +131,47 @@ async function loadQuestionStore() {
     }
     throw error;
   }
+}
+
+async function ensureQuestionStoreBackend() {
+  if (!sql) {
+    if (process.env.VERCEL) {
+      throw new HttpError(503, "Set DATABASE_URL in the Vercel project settings to enable saved questions.");
+    }
+    return false;
+  }
+  if (!databaseReady) {
+    databaseReady = sql`
+      CREATE TABLE IF NOT EXISTS ssc_added_questions (
+        sequence bigserial NOT NULL UNIQUE,
+        id text PRIMARY KEY,
+        subject_id text NOT NULL,
+        unit_id text,
+        question jsonb NOT NULL,
+        created_at timestamptz NOT NULL
+      )
+    `.catch((error) => {
+      databaseReady = undefined;
+      throw error;
+    });
+  }
+  await databaseReady;
+  return true;
+}
+
+async function getSavedQuestions() {
+  if (!(await ensureQuestionStoreBackend())) return questionStore;
+  const rows = await sql`
+    SELECT id, subject_id AS "subjectId", unit_id AS "unitId", question, created_at AS "createdAt"
+    FROM ssc_added_questions
+    ORDER BY sequence
+  `;
+  return rows.map((record) => ({
+    ...validateSection(record.subjectId, record.unitId),
+    ...normalizeQuestion(record.question),
+    id: record.id,
+    createdAt: new Date(record.createdAt).toISOString()
+  }));
 }
 
 function updateQuestionStore(update) {
@@ -143,6 +187,43 @@ function updateQuestionStore(update) {
   return operation;
 }
 
+async function saveQuestions(questions) {
+  if (!(await ensureQuestionStoreBackend())) {
+    await updateQuestionStore((current) => [...current, ...questions]);
+    return;
+  }
+  await sql.transaction(questions.map((record) => sql`
+    INSERT INTO ssc_added_questions (id, subject_id, unit_id, question, created_at)
+    VALUES (
+      ${record.id},
+      ${record.subjectId},
+      ${record.unitId},
+      ${JSON.stringify({
+        question: record.question,
+        options: record.options,
+        answerIndex: record.answerIndex,
+        explanation: record.explanation,
+        tag: record.tag
+      })}::jsonb,
+      ${record.createdAt}
+    )
+  `));
+}
+
+async function deleteSavedQuestion(id) {
+  if (!(await ensureQuestionStoreBackend())) {
+    let deleted = false;
+    await updateQuestionStore((current) => {
+      const next = current.filter((question) => question.id !== id);
+      deleted = next.length !== current.length;
+      return next;
+    });
+    return deleted;
+  }
+  const deleted = await sql`DELETE FROM ssc_added_questions WHERE id = ${id} RETURNING id`;
+  return deleted.length > 0;
+}
+
 function getCookie(req, name) {
   const prefix = `${name}=`;
   const item = (req.headers.cookie || "").split(";").map((value) => value.trim()).find((value) => value.startsWith(prefix));
@@ -151,19 +232,41 @@ function getCookie(req, name) {
 
 function setSessionCookie(res, token, maxAge) {
   const parts = [`${SESSION_COOKIE}=${token}`, "HttpOnly", "SameSite=Strict", "Path=/", `Max-Age=${maxAge}`];
-  if (process.env.SESSION_COOKIE_SECURE === "true") parts.push("Secure");
+  if (process.env.SESSION_COOKIE_SECURE === "true" || process.env.VERCEL) parts.push("Secure");
   res.setHeader("Set-Cookie", parts.join("; "));
+}
+
+function createSessionToken() {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || Buffer.byteLength(secret) < 32) return null;
+  const payload = Buffer.from(JSON.stringify({ expiresAt: Date.now() + SESSION_TTL_MS, nonce: randomUUID() })).toString("base64url");
+  const signature = createHmac("sha256", secret).update(payload).digest("base64url");
+  return `${payload}.${signature}`;
+}
+
+function isValidSessionToken(token) {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || Buffer.byteLength(secret) < 32 || typeof token !== "string") return false;
+  const [payload, signature, extra] = token.split(".");
+  if (!payload || !signature || extra !== undefined) return false;
+  const expected = createHmac("sha256", secret).update(payload).digest();
+  const provided = Buffer.from(signature, "base64url");
+  if (expected.length !== provided.length || !timingSafeEqual(provided, expected)) return false;
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    return Number.isSafeInteger(decoded.expiresAt) && decoded.expiresAt > Date.now();
+  } catch {
+    return false;
+  }
 }
 
 function requireAdmin(req, res, next) {
   const token = getCookie(req, SESSION_COOKIE);
-  const session = sessions.get(token);
-  if (!session || session.expiresAt <= Date.now()) {
-    if (token) sessions.delete(token);
+  if (!isValidSessionToken(token)) {
     res.status(401).json({ error: "Admin sign-in is required." });
     return;
   }
-  session.expiresAt = Date.now() + SESSION_TTL_MS;
+  setSessionCookie(res, createSessionToken(), Math.floor(SESSION_TTL_MS / 1000));
   next();
 }
 
@@ -401,6 +504,7 @@ function jsonNoCache(res) {
 }
 
 app.disable("x-powered-by");
+if (process.env.VERCEL) app.set("trust proxy", 1);
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "same-origin");
@@ -428,23 +532,32 @@ const uploadPdf = multer({
   limits: { fileSize: MAX_PDF_BYTES, files: 1 }
 }).single("pdf");
 
-app.get("/api/questions", (_req, res) => {
-  jsonNoCache(res);
-  res.json(questionStore.map(({ subjectId, unitId, question, options, answerIndex, explanation, tag }) => ({
-    subjectId, unitId, question, options, answerIndex, explanation, tag
-  })));
+app.get("/api/questions", async (_req, res, next) => {
+  try {
+    const questions = await getSavedQuestions();
+    jsonNoCache(res);
+    res.json(questions.map(({ subjectId, unitId, question, options, answerIndex, explanation, tag }) => ({
+      subjectId, unitId, question, options, answerIndex, explanation, tag
+    })));
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.get("/api/admin/session", (req, res) => {
-  const token = getCookie(req, SESSION_COOKIE);
-  const session = sessions.get(token);
+  const authenticated = isValidSessionToken(getCookie(req, SESSION_COOKIE));
+  if (authenticated) setSessionCookie(res, createSessionToken(), Math.floor(SESSION_TTL_MS / 1000));
   jsonNoCache(res);
-  res.json({ authenticated: Boolean(session && session.expiresAt > Date.now()) });
+  res.json({ authenticated });
 });
 
 app.post("/api/admin/login", loginLimiter, requireSameOrigin, (req, res) => {
   if (!process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD.length < 16) {
-    res.status(503).json({ error: "Set an ADMIN_PASSWORD with at least 16 characters in .env before using the admin panel." });
+    res.status(503).json({ error: "Set an ADMIN_PASSWORD with at least 16 characters before using the admin panel." });
+    return;
+  }
+  if (!process.env.SESSION_SECRET || Buffer.byteLength(process.env.SESSION_SECRET) < 32) {
+    res.status(503).json({ error: "Set a SESSION_SECRET with at least 32 characters before using the admin panel." });
     return;
   }
   const password = typeof req.body.password === "string" ? req.body.password : "";
@@ -454,17 +567,12 @@ app.post("/api/admin/login", loginLimiter, requireSameOrigin, (req, res) => {
     res.status(401).json({ error: "The admin password is incorrect." });
     return;
   }
-  sessions.forEach((session, oldToken) => {
-    if (session.expiresAt <= Date.now()) sessions.delete(oldToken);
-  });
-  const token = randomBytes(32).toString("hex");
-  sessions.set(token, { expiresAt: Date.now() + SESSION_TTL_MS });
+  const token = createSessionToken();
   setSessionCookie(res, token, Math.floor(SESSION_TTL_MS / 1000));
   res.json({ authenticated: true });
 });
 
-app.post("/api/admin/logout", requireSameOrigin, requireAdmin, (req, res) => {
-  sessions.delete(getCookie(req, SESSION_COOKIE));
+app.post("/api/admin/logout", requireSameOrigin, requireAdmin, (_req, res) => {
   setSessionCookie(res, "", 0);
   res.json({ authenticated: false });
 });
@@ -476,9 +584,13 @@ app.get("/api/admin/catalog", requireAdmin, (_req, res) => {
   })));
 });
 
-app.get("/api/admin/questions", requireAdmin, (_req, res) => {
-  jsonNoCache(res);
-  res.json(questionStore);
+app.get("/api/admin/questions", requireAdmin, async (_req, res, next) => {
+  try {
+    jsonNoCache(res);
+    res.json(await getSavedQuestions());
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.post("/api/admin/generate", requireAdmin, requireSameOrigin, generationLimiter, (req, res, next) => {
@@ -523,7 +635,7 @@ app.post("/api/admin/questions", requireAdmin, requireSameOrigin, async (req, re
       id: randomUUID(),
       createdAt
     }));
-    await updateQuestionStore((current) => [...current, ...created]);
+    await saveQuestions(created);
     res.status(201).json({ questions: created });
   } catch (error) {
     next(error);
@@ -532,12 +644,7 @@ app.post("/api/admin/questions", requireAdmin, requireSameOrigin, async (req, re
 
 app.delete("/api/admin/questions/:id", requireAdmin, requireSameOrigin, async (req, res, next) => {
   try {
-    let deleted = false;
-    await updateQuestionStore((current) => {
-      const next = current.filter((question) => question.id !== req.params.id);
-      deleted = next.length !== current.length;
-      return next;
-    });
+    const deleted = await deleteSavedQuestion(req.params.id);
     if (!deleted) {
       res.status(404).json({ error: "Saved question not found." });
       return;
@@ -579,9 +686,13 @@ app.use((error, _req, res, _next) => {
 });
 
 const port = Number(process.env.PORT || 4173);
-await loadQuestionStore();
-app.listen(port, "0.0.0.0", () => {
-  console.log(`SSC Prep Studio listening on http://localhost:${port}`);
-  if (!process.env.ADMIN_PASSWORD) console.warn("Admin login is disabled until ADMIN_PASSWORD is configured.");
-  if (!process.env.GROQ_API_KEY) console.warn("AI question generation is disabled until GROQ_API_KEY is configured.");
-});
+export default app;
+
+if (!process.env.VERCEL && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await loadQuestionStore();
+  app.listen(port, "0.0.0.0", () => {
+    console.log(`SSC Prep Studio listening on http://localhost:${port}`);
+    if (!process.env.ADMIN_PASSWORD) console.warn("Admin login is disabled until ADMIN_PASSWORD is configured.");
+    if (!process.env.GROQ_API_KEY) console.warn("AI question generation is disabled until GROQ_API_KEY is configured.");
+  });
+}
